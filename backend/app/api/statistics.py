@@ -25,24 +25,21 @@ def _month_start(year: int, month: int) -> datetime:
     """Return midnight on the first day of a month in IST."""
     return datetime(year, month, 1, tzinfo=IST)
 
-
-def _quarter_start(year: int, month: int) -> datetime:
-    """Return the first day of the quarter containing the month."""
-    quarter_month = ((month - 1) // 3) * 3 + 1
-    return _month_start(year, quarter_month)
-
+def _week_start(value: datetime) -> datetime:
+    """Return Monday midnight of the week containing the date."""
+    monday = value.date() - timedelta(days=value.weekday())
+    return datetime.combine(monday, time.min, tzinfo=IST)
 
 def _format_period(value: datetime, interval: str) -> str:
     """Format a PostgreSQL aggregation period for the frontend."""
     if interval == "day":
         return value.date().isoformat()
 
+    if interval == "week":
+        return value.date().isoformat()
+
     if interval == "month":
         return value.strftime("%Y-%m")
-
-    if interval == "quarter":
-        quarter = ((value.month - 1) // 3) + 1
-        return f"{value.year}-Q{quarter}"
 
     return str(value.year)
 
@@ -111,8 +108,8 @@ def get_statistics(
     Return observation statistics from 1 January 2026.
 
     Daily: 1 January 2026 through today.
+    Weekly: Week beginning Monday 29 December 2025 through the current week.
     Monthly: January 2026 through the current month.
-    Quarterly: Q1 2026 through the current quarter.
     Yearly: 2026 through the current year.
 
     All reporting boundaries use Indian Standard Time.
@@ -154,20 +151,12 @@ def get_statistics(
             now_ist.month + 1,
         )
 
-    current_quarter_start = _quarter_start(
-        now_ist.year,
-        now_ist.month,
-    )
+    current_week_start = _week_start(now_ist)
+    weekly_end = current_week_start + timedelta(days=7)
 
-    if current_quarter_start.month == 10:
-        quarterly_end = _month_start(
-            current_quarter_start.year + 1, 1
-        )
-    else:
-        quarterly_end = _month_start(
-            current_quarter_start.year,
-            current_quarter_start.month + 3,
-        )
+    first_week_start = _week_start(
+        datetime(REPORTING_START_YEAR, 1, 1, tzinfo=IST)
+    )
 
     yearly_end = datetime(
         now_ist.year + 1, 1, 1, tzinfo=IST
@@ -189,12 +178,12 @@ def get_statistics(
         monthly_end.astimezone(UTC),
     )
 
-    quarterly = _aggregate(
+    weekly = _aggregate(
         db,
         source,
-        "quarter",
+        "week",
         reporting_start.astimezone(UTC),
-        quarterly_end.astimezone(UTC),
+        weekly_end.astimezone(UTC),
     )
 
     yearly = _aggregate(
@@ -203,10 +192,6 @@ def get_statistics(
         "year",
         reporting_start.astimezone(UTC),
         yearly_end.astimezone(UTC),
-    )
-
-    current_quarter = (
-        f"{now_ist.year}-Q{((now_ist.month - 1) // 3) + 1}"
     )
 
     return {
@@ -221,9 +206,9 @@ def get_statistics(
                 "start": "2026-01-01",
                 "end": now_ist.strftime("%Y-%m"),
             },
-            "quarterly": {
-                "start": "2026-01-01",
-                "end": current_quarter,
+            "weekly": {
+                "start": first_week_start.date().isoformat(),
+                "end": current_week_start.date().isoformat(),
             },
             "yearly": {
                 "start": "2026",
@@ -232,6 +217,6 @@ def get_statistics(
         },
         "daily": daily,
         "monthly": monthly,
-        "quarterly": quarterly,
+        "weekly": weekly,
         "yearly": yearly,
     }

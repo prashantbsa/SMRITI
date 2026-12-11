@@ -1,4 +1,3 @@
-
 import { useEffect, useMemo, useState } from "react";
 import {
     Alert,
@@ -119,82 +118,46 @@ function fillMonthlyRows(rows = [], range = {}) {
     return result;
 }
 
-
-function parseQuarter(value) {
-    if (typeof value !== "string") {
-        return null;
-    }
-
-    // Accept quarterly labels such as "2026-Q3".
-    const quarterMatch = value.match(/^(\d{4})-Q([1-4])$/);
-
-    if (quarterMatch) {
-        return {
-            year: Number(quarterMatch[1]),
-            quarter: Number(quarterMatch[2]),
-        };
-    }
-
-    // Also accept dates such as "2026-01-01".
-    const dateMatch = value.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-
-    if (dateMatch) {
-        const year = Number(dateMatch[1]);
-        const month = Number(dateMatch[2]);
-
-        if (month < 1 || month > 12) {
-            return null;
-        }
-
-        return {
-            year,
-            quarter: Math.ceil(month / 3),
-        };
-    }
-
-    return null;
-}
-
-
-function fillQuarterlyRows(rows = [], range = {}) {
+function fillWeeklyRows(rows = [], range = {}) {
     const counts = makeCountMap(rows);
     const result = [];
 
-    let start = parseQuarter(range.start);
-    const end = parseQuarter(range.end);
-
-    if (!start || !end) {
+    if (!range.start || !range.end) {
         return result;
     }
 
-    if (start.year < REPORTING_START_YEAR) {
-        start = {
-            year: REPORTING_START_YEAR,
-            quarter: 1
-        };
-    }
+    const start = new Date(`${range.start}T00:00:00+05:30`);
+    const end = new Date(`${range.end}T00:00:00+05:30`);
 
-    let year = start.year;
-    let quarter = start.quarter;
+    const date = new Date(start);
 
-    while (
-        year < end.year ||
-        (year === end.year && quarter <= end.quarter)
-    ) {
-        const period = `${year}-Q${quarter}`;
+    while (date <= end) {
+        const period = date.toLocaleDateString("en-CA", {
+            timeZone: "Asia/Kolkata"
+        });
+
+        const weekEnd = new Date(date);
+        weekEnd.setUTCDate(weekEnd.getUTCDate() + 6);
+
+        const labelStart = date.toLocaleDateString("en-IN", {
+            day: "2-digit",
+            month: "short",
+            timeZone: "Asia/Kolkata"
+        });
+
+        const labelEnd = weekEnd.toLocaleDateString("en-IN", {
+            day: "2-digit",
+            month: "short",
+            timeZone: "Asia/Kolkata"
+        });
 
         result.push({
             period,
-            label: `Q${quarter} ${year}`,
+            label: `${labelStart} – ${labelEnd}`,
             count: counts.get(period) ?? 0
         });
 
-        quarter += 1;
-
-        if (quarter > 4) {
-            quarter = 1;
-            year += 1;
-        }
+        date.setUTCDate(date.getUTCDate() + 7);
     }
 
     return result;
@@ -393,11 +356,8 @@ export default function Statistics() {
         [statistics, ranges]
     );
 
-    const quarterlyRows = useMemo(
-        () => fillQuarterlyRows(
-            statistics?.quarterly,
-            ranges?.quarterly
-        ),
+    const weeklyRows = useMemo(
+        () => fillWeeklyRows(statistics?.weekly, ranges?.weekly),
         [statistics, ranges]
     );
 
@@ -435,7 +395,7 @@ export default function Statistics() {
                         color="text.secondary"
                         sx={{ mt: 0.5 }}
                     >
-                        Daily, monthly, quarterly and yearly totals.
+                        Daily, weekly, monthly and yearly totals.
                         Dates and reporting periods use Indian Standard Time.
                     </Typography>
                 </Box>
@@ -521,10 +481,10 @@ export default function Statistics() {
                             rows={monthlyRows}
                         />
 
-                        <StatisticsChart
-                            title="Quarterly Observations — 2026"
-                            rows={quarterlyRows}
-                        />
+			<StatisticsChart
+			    title="Weekly Observations — 2026"
+			    rows={weeklyRows}
+			/>
 
                         <StatisticsChart
                             title="Yearly Observations"
